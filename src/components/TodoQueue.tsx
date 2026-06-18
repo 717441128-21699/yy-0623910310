@@ -10,6 +10,9 @@ import {
   User,
   Zap,
   XCircle,
+  MessageSquare,
+  ArrowRight,
+  Target,
 } from 'lucide-react';
 import { useTopicStore } from '@/store/useTopicStore';
 import {
@@ -21,7 +24,7 @@ import {
   formatNumber,
   cn,
 } from '@/utils/format';
-import type { TodoQueueItem, TodoSource } from '@/types';
+import type { TodoQueueItem, TodoSource, HandoverRecord } from '@/types';
 
 const getSourceStyle = (source: TodoSource) => {
   switch (source) {
@@ -121,7 +124,7 @@ const TodoCard = ({ item }: { item: TodoQueueItem }) => {
             </span>
             <span className="flex items-center gap-1">
               <AlertTriangle className="w-3 h-3" />
-              负面 {item.topic.negativeRatio}%
+              负面 {(item.topic.negativeRatio * 100).toFixed(1)}%
             </span>
             <span className="flex items-center gap-1">
               <User className="w-3 h-3" />
@@ -130,11 +133,37 @@ const TodoCard = ({ item }: { item: TodoQueueItem }) => {
           </div>
 
           {latestHandover && (
-            <div className="mt-2 pt-2 border-t border-slate-700/40">
-              <p className="text-[10px] text-amber-400/80 line-clamp-1">
-                <span className="text-slate-500 mr-1">交接：</span>
+            <div className="mt-2 pt-2 border-t border-slate-700/40 space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <MessageSquare className="w-3 h-3 text-amber-400 flex-shrink-0" />
+                <span className="text-[9px] text-amber-400 font-medium">
+                  来自「{latestHandover.operator}」的交接
+                </span>
+                {latestHandover.nextOperator && (
+                  <span className="text-[9px] text-slate-500 ml-auto">
+                    → {latestHandover.nextOperator}
+                  </span>
+                )}
+              </div>
+              <p className="text-[10px] text-slate-300/90 line-clamp-2 leading-relaxed pl-4.5">
                 {latestHandoverText}
               </p>
+              {latestHandover.focusPoints && latestHandover.focusPoints.length > 0 && (
+                <div className="flex flex-wrap gap-1 pl-4.5">
+                  {latestHandover.focusPoints.slice(0, 3).map((point, idx) => (
+                    <span
+                      key={idx}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] bg-amber-500/15 text-amber-300 border border-amber-500/25"
+                    >
+                      <Target className="w-2 h-2" />
+                      {point}
+                    </span>
+                  ))}
+                  {latestHandover.focusPoints.length > 3 && (
+                    <span className="text-[9px] text-slate-500">+{latestHandover.focusPoints.length - 3}</span>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -144,10 +173,23 @@ const TodoCard = ({ item }: { item: TodoQueueItem }) => {
 };
 
 export const TodoQueue = () => {
-  const { getTodoQueue, getLatestHandover } = useTopicStore();
+  const navigate = useNavigate();
+  const { getTodoQueue, getLatestHandover, getTopicById } = useTopicStore();
   const queue = getTodoQueue();
   const topTodo = queue[0];
   const restTodos = queue.slice(1, 4);
+
+  const handoverReminders = queue
+    .map((item) => ({
+      item,
+      handover: getLatestHandover(item.topicId),
+    }))
+    .filter(
+      (x): x is { item: TodoQueueItem; handover: HandoverRecord } =>
+        !!x.handover && x.handover.focusPoints && x.handover.focusPoints.length > 0
+    )
+    .sort((a, b) => (a.handover.createdAt < b.handover.createdAt ? 1 : -1))
+    .slice(0, 3);
 
   const globalLatestHandover = queue
     .map((item) => getLatestHandover(item.topicId))
@@ -159,7 +201,7 @@ export const TodoQueue = () => {
   }
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-gradient-to-br from-slate-900/80 to-slate-900/40 backdrop-blur-sm overflow-hidden">
+    <div className="rounded-xl border border-slate-800 bg-gradient-to-br from-slate-900/80 to-slate-900/40 backdrop-blur-sm overflow-hidden space-y-0">
       <div className="flex items-center justify-between p-4 border-b border-slate-800/50">
         <div className="flex items-center gap-3">
           <div className="relative">
@@ -178,17 +220,92 @@ export const TodoQueue = () => {
           </div>
         </div>
         {globalLatestHandover && (
-          <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/5 border border-amber-500/15 max-w-sm">
+          <div
+            onClick={() => navigate(`/topic/${globalLatestHandover.topicId}`)}
+            className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/5 border border-amber-500/15 max-w-sm cursor-pointer hover:bg-amber-500/10 hover:border-amber-500/25 transition-all"
+          >
             <RefreshCw className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
             <span className="text-[10px] text-amber-300/90 line-clamp-1">
               <span className="text-amber-500/60 mr-1">{globalLatestHandover.operator}：</span>
               {globalLatestHandover.content.slice(0, 60)}
               {globalLatestHandover.content.length > 60 && '...'}
             </span>
-            <Clock className="w-3 h-3 text-amber-500/40 flex-shrink-0 ml-1" />
+            <ArrowRight className="w-3 h-3 text-amber-500/40 flex-shrink-0 ml-1" />
           </div>
         )}
       </div>
+
+      {handoverReminders.length > 0 && (
+        <div className="p-4 border-b border-slate-800/50 bg-gradient-to-r from-amber-500/[0.04] to-transparent">
+          <div className="flex items-center gap-2 mb-3">
+            <div className="w-6 h-6 rounded-md bg-amber-500/15 border border-amber-500/25 flex items-center justify-center">
+              <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
+            </div>
+            <span className="text-xs font-medium text-amber-300">
+              交接提醒 · 来自上一班的关注点
+            </span>
+            <span className="px-1.5 py-0.5 rounded text-[9px] bg-amber-500/15 text-amber-400 font-mono border border-amber-500/25">
+              {handoverReminders.length}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+            {handoverReminders.map(({ item, handover }) => {
+              const topic = getTopicById(handover.topicId);
+              return (
+                <div
+                  key={handover.id}
+                  onClick={() => navigate(`/topic/${handover.topicId}`)}
+                  className="group p-3 rounded-lg bg-amber-500/[0.04] border border-amber-500/20 cursor-pointer hover:bg-amber-500/[0.08] hover:border-amber-500/35 transition-all"
+                >
+                  <div className="flex items-start gap-2">
+                    <div className="w-6 h-6 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <span className="text-[10px] font-bold text-white">
+                        {handover.operator.charAt(0)}
+                      </span>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <span className="text-[10px] text-amber-400 font-medium">
+                          {handover.operator}
+                        </span>
+                        <span className="text-[9px] text-slate-500">→</span>
+                        <span className="text-[9px] text-slate-400">
+                          话题
+                        </span>
+                        <ArrowRight className="w-3 h-3 text-slate-600 ml-auto flex-shrink-0 opacity-0 group-hover:opacity-100 group-hover:text-amber-400 transition-all" />
+                      </div>
+                      <p className="text-[11px] font-medium text-slate-200 truncate">
+                        {topic?.title || '未知话题'}
+                      </p>
+                      {handover.focusPoints && handover.focusPoints.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {handover.focusPoints.slice(0, 2).map((point, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8px] bg-amber-500/15 text-amber-300 border border-amber-500/25"
+                            >
+                              <Target className="w-1.5 h-1.5" />
+                              {point}
+                            </span>
+                          ))}
+                          {handover.focusPoints.length > 2 && (
+                            <span className="text-[8px] text-slate-500 self-center">
+                              +{handover.focusPoints.length - 2}项关注
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <p className="text-[9px] text-slate-500 mt-1.5">
+                        {handover.createdAt}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 p-4">
         {topTodo && (

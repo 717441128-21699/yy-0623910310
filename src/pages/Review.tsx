@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Calendar,
   TrendingDown,
@@ -28,11 +28,17 @@ import {
   Zap,
   FileText,
   ClipboardCheck,
+  Activity,
+  Filter,
+  X,
+  ArrowRight,
+  Thermometer,
+  GitCompareArrows,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTopicStore } from '@/store/useTopicStore';
 import { TrendChart } from '@/components/TrendChart';
-import type { ReviewEntry, CoolingTrend, DailyTrackingData } from '@/types';
+import type { ReviewEntry, CoolingTrend, DailyTrackingData, Topic } from '@/types';
 import {
   getRiskLevelText,
   getRiskLevelColor,
@@ -44,6 +50,64 @@ import {
 } from '@/utils/format';
 
 type ReviewViewMode = 'workbench' | 'tracking';
+type ReviewQuickFilter = 'all' | 'secondary' | 'rising' | 'cooling' | 'stable';
+
+const STORAGE_KEY_REVIEW_FILTER = 'opinion_review_quick_filter';
+const STORAGE_KEY_TRACKING_SELECTED = 'opinion_review_tracking_selected';
+
+const getTrendPattern = (entry: ReviewEntry): {
+  pattern: 'continuous_cooling' | 'rebound_after_stable' | 'continuous_rising' | 'fluctuating' | 'unknown';
+  label: string;
+  color: string;
+  icon: any;
+} => {
+  if (!entry.dailyTracking || entry.dailyTracking.length < 2) {
+    return { pattern: 'unknown', label: '数据不足', color: 'text-slate-400', icon: Minus };
+  }
+  const tracking = entry.dailyTracking;
+  const trends = tracking.map((t) => t.trend);
+
+  if (trends.every((t) => t === 'cooling')) {
+    return {
+      pattern: 'continuous_cooling',
+      label: '连续降温',
+      color: 'text-emerald-400',
+      icon: TrendingDown,
+    };
+  }
+  if (trends.every((t) => t === 'rising')) {
+    return {
+      pattern: 'continuous_rising',
+      label: '持续升温',
+      color: 'text-red-400',
+      icon: Flame,
+    };
+  }
+  const stableIdx = trends.findIndex((t) => t === 'stable');
+  const hasRisingAfter = trends.slice(stableIdx).some((t) => t === 'rising');
+  if (stableIdx >= 0 && hasRisingAfter && stableIdx < trends.length - 1) {
+    return {
+      pattern: 'rebound_after_stable',
+      label: '平稳后反弹',
+      color: 'text-orange-400',
+      icon: AlertTriangle,
+    };
+  }
+  if (tracking.some((t) => t.trend === 'rising') && entry.secondaryFermentation) {
+    return {
+      pattern: 'rebound_after_stable',
+      label: '二次发酵',
+      color: 'text-amber-400',
+      icon: AlertCircle,
+    };
+  }
+  return {
+    pattern: 'fluctuating',
+    label: '波动中',
+    color: 'text-cyan-400',
+    icon: Activity,
+  };
+};
 
 export const Review = () => {
   const navigate = useNavigate();
@@ -65,6 +129,30 @@ export const Review = () => {
   const [conclusion, setConclusion] = useState('');
   const [expandedReviewed, setExpandedReviewed] = useState<string | null>(null);
   const [trackingSelectedTopicId, setTrackingSelectedTopicId] = useState<string | null>(null);
+  const [quickFilter, setQuickFilter] = useState<ReviewQuickFilter>('all');
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_REVIEW_FILTER);
+      if (saved) setQuickFilter(saved as ReviewQuickFilter);
+      const savedTopic = localStorage.getItem(STORAGE_KEY_TRACKING_SELECTED);
+      if (savedTopic) setTrackingSelectedTopicId(savedTopic);
+    } catch (e) {}
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_REVIEW_FILTER, quickFilter);
+    } catch (e) {}
+  }, [quickFilter]);
+
+  useEffect(() => {
+    try {
+      if (trackingSelectedTopicId) {
+        localStorage.setItem(STORAGE_KEY_TRACKING_SELECTED, trackingSelectedTopicId);
+      }
+    } catch (e) {}
+  }, [trackingSelectedTopicId]);
 
   useEffect(() => {
     syncReviewsFromTopics();
@@ -73,6 +161,34 @@ export const Review = () => {
   const unreviewedEntries = getUnreviewedEntries();
   const reviewedEntries = getReviewedEntries();
   const allEntries = [...unreviewedEntries, ...reviewedEntries];
+
+  const filteredReviewedEntries = useMemo(() => {
+    if (quickFilter === 'all') return reviewedEntries;
+    if (quickFilter === 'secondary') {
+      return reviewedEntries.filter((r) => r.secondaryFermentation);
+    }
+    if (quickFilter === 'rising') {
+      return reviewedEntries.filter((r) => {
+        const pattern = getTrendPattern(r);
+        return pattern.pattern === 'continuous_rising' || r.coolingTrend === 'rising';
+      });
+    }
+    if (quickFilter === 'cooling') {
+      return reviewedEntries.filter((r) => r.coolingTrend === 'cooling');
+    }
+    if (quickFilter === 'stable') {
+      return reviewedEntries.filter((r) => r.coolingTrend === 'stable');
+    }
+    return reviewedEntries;
+  }, [reviewedEntries, quickFilter]);
+
+  const quickFilterOptions: { value: ReviewQuickFilter; label: string; icon: any; color: string; count?: number }[] = [
+    { value: 'all', label: '全部', icon: Layers, color: 'text-slate-300' },
+    { value: 'secondary', label: '二次发酵', icon: AlertCircle, color: 'text-amber-400', count: reviewedEntries.filter((r) => r.secondaryFermentation).length },
+    { value: 'rising', label: '连续升温', icon: Flame, color: 'text-red-400', count: reviewedEntries.filter((r) => getTrendPattern(r).pattern === 'continuous_rising' || r.coolingTrend === 'rising').length },
+    { value: 'cooling', label: '已降温', icon: TrendingDown, color: 'text-emerald-400', count: reviewedEntries.filter((r) => r.coolingTrend === 'cooling').length },
+    { value: 'stable', label: '平稳', icon: Minus, color: 'text-slate-400', count: reviewedEntries.filter((r) => r.coolingTrend === 'stable').length },
+  ];
 
   useEffect(() => {
     if (!selectedReview && unreviewedEntries.length > 0) {
@@ -84,7 +200,13 @@ export const Review = () => {
     if (!trackingSelectedTopicId && reviewedEntries.length > 0) {
       setTrackingSelectedTopicId(reviewedEntries[0].topicId);
     }
-  }, [reviewedEntries]);
+    if (trackingSelectedTopicId && !reviewedEntries.find((r) => r.topicId === trackingSelectedTopicId)) {
+      setTrackingSelectedTopicId(reviewedEntries[0]?.topicId || null);
+    }
+    if (trackingSelectedTopicId && !filteredReviewedEntries.find((r) => r.topicId === trackingSelectedTopicId) && filteredReviewedEntries.length > 0) {
+      setTrackingSelectedTopicId(filteredReviewedEntries[0].topicId);
+    }
+  }, [reviewedEntries, filteredReviewedEntries]);
 
   const selectReview = (review: ReviewEntry) => {
     setSelectedReview(review);
@@ -316,9 +438,65 @@ export const Review = () => {
         </div>
       </div>
 
+      <div className="rounded-xl border border-slate-700/50 bg-slate-800/30 backdrop-blur-sm p-4">
+        <div className="flex items-center gap-2 mb-3">
+          <Filter className="w-4 h-4 text-slate-400" />
+          <span className="text-sm font-medium text-slate-300">快速筛选</span>
+          {quickFilter !== 'all' && (
+            <button
+              onClick={() => setQuickFilter('all')}
+              className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] text-slate-400 hover:text-slate-200 hover:bg-slate-700/50 transition-colors"
+            >
+              <X className="w-3 h-3" />
+              清除筛选
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {quickFilterOptions.map((opt) => {
+            const Icon = opt.icon;
+            const active = quickFilter === opt.value;
+            return (
+              <button
+                key={opt.value}
+                onClick={() => setQuickFilter(opt.value)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all border',
+                  active
+                    ? 'bg-slate-700/60 border-slate-500/50 text-white shadow-sm'
+                    : 'bg-slate-800/40 border-slate-700/30 text-slate-400 hover:text-slate-200 hover:bg-slate-700/40'
+                )}
+              >
+                <Icon className={cn('w-3.5 h-3.5', opt.color)} />
+                <span>{opt.label}</span>
+                {opt.count !== undefined && (
+                  <span
+                    className={cn(
+                      'px-1.5 py-0.5 rounded text-[10px] font-mono',
+                      active ? 'bg-slate-600/60 text-white' : 'bg-slate-700/50 text-slate-400'
+                    )}
+                  >
+                    {opt.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {viewMode === 'tracking' && (
+        <TrendComparisonPanel
+          entries={quickFilter === 'all' ? reviewedEntries : filteredReviewedEntries}
+          onSelectTopic={setTrackingSelectedTopicId}
+          selectedTopicId={trackingSelectedTopicId}
+          navigate={navigate}
+        />
+      )}
+
       {viewMode === 'tracking' ? (
         <MultiDayTrackingView
-          entries={allEntries}
+          entries={quickFilter === 'all' ? allEntries : [...unreviewedEntries, ...filteredReviewedEntries]}
           selectedTopicId={trackingSelectedTopicId}
           onSelectTopic={setTrackingSelectedTopicId}
           selectedEntry={selectedTrackingEntry}
@@ -330,6 +508,7 @@ export const Review = () => {
           getLatestHandover={getLatestHandover}
           onSync={handleSync}
           navigate={navigate}
+          quickFilter={quickFilter}
         />
       ) : (
         <div className="grid grid-cols-12 gap-6">
@@ -690,7 +869,7 @@ export const Review = () => {
                                     <span className="text-[10px] text-slate-500">热度</span>
                                   </div>
                                   <p className="text-[10px] text-slate-500 mt-1">
-                                    负面 {day.negativeRatio}%
+                                    负面 {(day.negativeRatio * 100).toFixed(1)}%
                                   </p>
                                   {day.conclusion && (
                                     <p className="text-[10px] text-slate-400 mt-1 line-clamp-2">
@@ -1102,6 +1281,7 @@ interface MultiDayTrackingViewProps {
   getLatestHandover: (id: string) => any;
   onSync: (topicId: string) => void;
   navigate: (path: string) => void;
+  quickFilter?: ReviewQuickFilter;
 }
 
 const MultiDayTrackingView = ({
@@ -1576,6 +1756,218 @@ const MultiDayTrackingView = ({
             </div>
           </div>
         )}
+      </div>
+    </div>
+  );
+};
+
+interface TrendComparisonPanelProps {
+  entries: ReviewEntry[];
+  onSelectTopic: (id: string) => void;
+  selectedTopicId: string | null;
+  navigate: (path: string) => void;
+}
+
+const TrendComparisonPanel: React.FC<TrendComparisonPanelProps> = ({
+  entries,
+  onSelectTopic,
+  selectedTopicId,
+  navigate,
+}) => {
+  const reviewedEntries = entries.filter((e) => e.isReviewed);
+  const maxHeat = useMemo(() => {
+    let max = 100;
+    reviewedEntries.forEach((e) => {
+      max = Math.max(max, e.originalHeat, e.currentHeat);
+      e.dailyTracking?.forEach((d) => (max = Math.max(max, d.heat)));
+    });
+    return max;
+  }, [reviewedEntries]);
+
+  const patternGroups = useMemo(() => {
+    const groups: Record<string, ReviewEntry[]> = {
+      continuous_cooling: [],
+      rebound_after_stable: [],
+      continuous_rising: [],
+      fluctuating: [],
+      unknown: [],
+    };
+    reviewedEntries.forEach((e) => {
+      const p = getTrendPattern(e);
+      groups[p.pattern].push(e);
+    });
+    return groups;
+  }, [reviewedEntries]);
+
+  const patternConfig: { key: string; label: string; icon: any; color: string; desc: string }[] = [
+    { key: 'continuous_cooling', label: '连续降温', icon: TrendingDown, color: 'text-emerald-400', desc: '热度持续下降，处置有效' },
+    { key: 'rebound_after_stable', label: '平稳后反弹/二次发酵', icon: AlertTriangle, color: 'text-orange-400', desc: '短暂平稳后再次升温，需警惕' },
+    { key: 'continuous_rising', label: '持续升温', icon: Flame, color: 'text-red-400', desc: '热度持续走高，需加强处置' },
+    { key: 'fluctuating', label: '波动中', icon: Activity, color: 'text-cyan-400', desc: '热度上下波动，持续观察' },
+  ];
+
+  const buildTimeline = (entry: ReviewEntry) => {
+    const items: { label: string; heat: number; negativeRatio: number; trend?: string; isAction?: boolean }[] = [];
+    const topicSnap = entry.topicSnapshot;
+    const preHeat = Math.min(100, Math.round(entry.originalHeat * (1 + (Math.random() * 0.15 + 0.05))));
+    items.push({
+      label: '处置前',
+      heat: preHeat,
+      negativeRatio: topicSnap?.negativeRatio ?? 0.5,
+    });
+    items.push({
+      label: '处置当天',
+      heat: entry.originalHeat,
+      negativeRatio: topicSnap?.negativeRatio ?? 0.5,
+      isAction: true,
+    });
+    if (entry.dailyTracking) {
+      entry.dailyTracking.forEach((d) => {
+        items.push({
+          label: `D${d.day}`,
+          heat: d.heat,
+          negativeRatio: d.negativeRatio,
+          trend: d.trend,
+        });
+      });
+    }
+    return items;
+  };
+
+  return (
+    <div className="rounded-xl border border-slate-700/50 bg-slate-900/40 backdrop-blur-sm p-5 space-y-5">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <GitCompareArrows className="w-5 h-5 text-cyan-400" />
+          <h3 className="text-base font-semibold text-slate-200">趋势对比面板</h3>
+          <span className="text-xs text-slate-500">
+            共 {reviewedEntries.length} 个已复盘话题 · 一眼识别连续降温/反弹/升温
+          </span>
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        {patternConfig.map((cfg) => {
+          const groupEntries = patternGroups[cfg.key] || [];
+          if (groupEntries.length === 0) return null;
+          const Icon = cfg.icon;
+          return (
+            <div key={cfg.key} className="space-y-2">
+              <div className="flex items-center gap-2">
+                <Icon className={cn('w-4 h-4', cfg.color)} />
+                <span className={cn('text-sm font-medium', cfg.color)}>{cfg.label}</span>
+                <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-800/80 text-slate-400 font-mono">
+                  {groupEntries.length}
+                </span>
+                <span className="text-[10px] text-slate-500 ml-1">{cfg.desc}</span>
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {groupEntries.slice(0, 6).map((entry) => {
+                  const timeline = buildTimeline(entry);
+                  const selected = selectedTopicId === entry.topicId;
+                  const pattern = getTrendPattern(entry);
+                  return (
+                    <div
+                      key={entry.id}
+                      onClick={() => onSelectTopic(entry.topicId)}
+                      className={cn(
+                        'p-3 rounded-lg border cursor-pointer transition-all',
+                        selected
+                          ? 'bg-slate-800/70 border-cyan-500/40 shadow-sm shadow-cyan-500/5'
+                          : 'bg-slate-800/30 border-slate-700/30 hover:bg-slate-800/50 hover:border-slate-600/50'
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2 mb-3">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 mb-1 flex-wrap">
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px]',
+                                pattern.color,
+                                'bg-slate-700/40'
+                              )}
+                            >
+                              <pattern.icon className="w-2.5 h-2.5" />
+                              {pattern.label}
+                            </span>
+                            {entry.secondaryFermentation && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] bg-amber-500/15 text-amber-400 border border-amber-500/25">
+                                <AlertCircle className="w-2.5 h-2.5" />
+                                二次发酵
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-medium text-slate-200 truncate">
+                            {entry.topicSnapshot?.title}
+                          </p>
+                        </div>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate(`/topic/${entry.topicId}`);
+                          }}
+                          className="flex-shrink-0 text-[10px] text-blue-400 hover:text-blue-300 px-2 py-1 rounded hover:bg-blue-500/10 transition-colors"
+                        >
+                          详情
+                        </button>
+                      </div>
+                      <div className="relative h-20 pl-2 pr-2">
+                        <div className="absolute left-2 right-2 top-1/2 -translate-y-1/2 h-0.5 bg-slate-700/50" />
+                        <div className="relative h-full flex items-center justify-between gap-1">
+                          {timeline.map((item, idx) => {
+                            const h = Math.max(10, (item.heat / maxHeat) * 60);
+                            const trendColor =
+                              item.trend === 'cooling'
+                                ? 'bg-emerald-500'
+                                : item.trend === 'rising'
+                                ? 'bg-red-500'
+                                : item.isAction
+                                ? 'bg-blue-500'
+                                : 'bg-slate-500';
+                            const ringColor = item.isAction
+                              ? 'ring-2 ring-blue-400/50'
+                              : selected
+                              ? 'ring-1 ring-cyan-500/30'
+                              : '';
+                            return (
+                              <div key={idx} className="flex flex-col items-center gap-1 flex-1 relative z-10">
+                                <div className="flex flex-col items-center justify-end h-[64px]">
+                                  <span className="text-[9px] font-mono text-slate-400 mb-1">
+                                    {item.heat}
+                                  </span>
+                                  <div
+                                    className={cn(
+                                      'w-4 rounded-sm flex items-end justify-center relative',
+                                      trendColor,
+                                      ringColor
+                                    )}
+                                    style={{ height: `${h}px` }}
+                                  >
+                                    {item.isAction && (
+                                      <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-full bg-blue-400 shadow-[0_0_8px_rgba(96,165,250,0.7)]" />
+                                    )}
+                                  </div>
+                                </div>
+                                <span
+                                  className={cn(
+                                    'text-[9px]',
+                                    item.isAction ? 'text-blue-400 font-medium' : 'text-slate-500'
+                                  )}
+                                >
+                                  {item.label}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

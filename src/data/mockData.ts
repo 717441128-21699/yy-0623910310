@@ -98,40 +98,46 @@ const generate7dTrendData = (): CommentTrend[] => {
   return markAbnormalPoints(data);
 };
 
-const generateDailyTracking = (baseHeat: number): DailyTrackingData[] => {
+const generateDailyTracking = (baseHeat: number, baseNegativeRatio?: number): DailyTrackingData[] => {
   const now = new Date();
   const data: DailyTrackingData[] = [];
   let currentHeat = baseHeat;
+  let currentNegativeRatio = baseNegativeRatio ?? 50;
+  const conclusions: Record<string, string[]> = {
+    cooling: [
+      '话题热度持续下降，处置措施有效',
+      '玩家讨论热情降低，已无明显负面情绪',
+      '官方回应后舆情趋于平稳',
+      '负面讨论明显减少，话题进入尾声',
+    ],
+    rising: [
+      '话题热度反弹，需持续关注',
+      '出现新的负面讨论点，建议跟进',
+      '跨平台传播加速，热度上升',
+      '热度再次攀升，存在二次发酵风险',
+    ],
+    stable: [
+      '热度保持平稳，无明显波动',
+      '讨论趋于理性，暂无爆发迹象',
+      '舆情进入长尾阶段，稳定观察',
+      '话题进入平稳期，持续观察即可',
+    ],
+  };
   for (let day = 1; day <= 3; day++) {
     const date = new Date(now.getTime() + day * 24 * 60 * 60 * 1000);
-    const change = (Math.random() - 0.6) * 20;
-    currentHeat = Math.max(10, Math.min(100, currentHeat + change));
-    const trend = change < -8 ? 'cooling' : change > 8 ? 'rising' : 'stable';
-    const conclusions: Record<string, string[]> = {
-      cooling: [
-        '话题热度持续下降，处置措施有效',
-        '玩家讨论热情降低，已无明显负面情绪',
-        '官方回应后舆情趋于平稳',
-      ],
-      rising: [
-        '话题热度反弹，需持续关注',
-        '出现新的负面讨论点，建议跟进',
-        '跨平台传播加速，热度上升',
-      ],
-      stable: [
-        '热度保持平稳，无明显波动',
-        '讨论趋于理性，暂无爆发迹象',
-        '舆情进入长尾阶段，稳定观察',
-      ],
-    };
+    const heatChange = (Math.random() - 0.6) * 20;
+    currentHeat = Math.max(10, Math.min(100, currentHeat + heatChange));
+    const negChange = (Math.random() - 0.55) * 12;
+    currentNegativeRatio = Math.max(10, Math.min(90, Math.round(currentNegativeRatio + negChange)));
+    const trend = heatChange < -8 ? 'cooling' : heatChange > 8 ? 'rising' : 'stable';
     data.push({
       day,
       date: `${date.getMonth() + 1}/${date.getDate()}`,
       heat: Math.round(currentHeat),
-      negativeRatio: Math.max(10, Math.min(90, Math.round(50 + (Math.random() - 0.5) * 30))),
+      negativeRatio: currentNegativeRatio / 100,
       commentCount: Math.floor(Math.random() * 500) + 100,
       trend,
-      conclusion: conclusions[trend][Math.floor(Math.random() * 3)],
+      conclusion: conclusions[trend][Math.floor(Math.random() * conclusions[trend].length)],
       recordedAt: date.toLocaleString('zh-CN'),
       recordedBy: ['张运营', '李运营', '王运营'][Math.floor(Math.random() * 3)],
     });
@@ -530,7 +536,7 @@ export const generateReviewEntries = (topics: Topic[]): ReviewEntry[] => {
       originalHeat: t.heat,
       currentHeat,
       heatChangePercent: changePercent,
-      dailyTracking: generateDailyTracking(t.heat),
+      dailyTracking: generateDailyTracking(t.heat, t.negativeRatio * 100),
       lastActionSyncedAt: new Date().toLocaleString('zh-CN'),
     };
   });

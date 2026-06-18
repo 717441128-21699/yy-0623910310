@@ -118,22 +118,48 @@ const enrichTopic = (t: Topic): Topic => {
   };
 };
 
-const generateDailyTracking = (baseHeat: number): DailyTrackingData[] => {
+const generateDailyTracking = (baseHeat: number, baseNegativeRatio?: number): DailyTrackingData[] => {
   const now = new Date();
   const data: DailyTrackingData[] = [];
   let currentHeat = baseHeat;
+  let currentNegativeRatio = baseNegativeRatio ?? 50;
+  const conclusions: Record<string, string[]> = {
+    cooling: [
+      '话题热度持续下降，处置措施有效',
+      '玩家讨论热情降低，已无明显负面情绪',
+      '官方回应后舆情趋于平稳',
+      '负面讨论明显减少，话题进入尾声',
+    ],
+    rising: [
+      '热度再次攀升，存在二次发酵风险',
+      '负面情绪有扩散趋势，需加强监控',
+      '讨论量持续增加，建议准备预案',
+      '话题热度走高，需关注后续发展',
+    ],
+    stable: [
+      '热度保持平稳，暂无明显波动',
+      '话题进入平稳期，持续观察即可',
+      '讨论量稳定，暂无需额外处置',
+      '舆情态势平稳，保持常规监控',
+    ],
+  };
   for (let day = 1; day <= 3; day++) {
     const date = new Date(now.getTime() + day * 24 * 60 * 60 * 1000);
-    const change = (Math.random() - 0.6) * 20;
-    currentHeat = Math.max(10, Math.min(100, currentHeat + change));
-    const trend = change < -8 ? 'cooling' : change > 8 ? 'rising' : 'stable';
+    const heatChange = (Math.random() - 0.6) * 20;
+    currentHeat = Math.max(10, Math.min(100, currentHeat + heatChange));
+    const negChange = (Math.random() - 0.55) * 12;
+    currentNegativeRatio = Math.max(10, Math.min(90, Math.round(currentNegativeRatio + negChange)));
+    const trend = heatChange < -8 ? 'cooling' : heatChange > 8 ? 'rising' : 'stable';
+    const conclList = conclusions[trend];
+    const conclusion = conclList[Math.floor(Math.random() * conclList.length)];
     data.push({
       day,
       date: `${date.getMonth() + 1}/${date.getDate()}`,
       heat: Math.round(currentHeat),
-      negativeRatio: Math.max(10, Math.min(90, Math.round(50 + (Math.random() - 0.5) * 30))),
+      negativeRatio: currentNegativeRatio / 100,
       commentCount: Math.floor(Math.random() * 500) + 100,
       trend,
+      conclusion,
       recordedAt: date.toLocaleString('zh-CN'),
       recordedBy: ['张运营', '李运营', '王运营'][Math.floor(Math.random() * 3)],
     });
@@ -367,7 +393,7 @@ export const useTopicStore = create<TopicState>((set, get) => ({
       originalHeat: topic.heat,
       currentHeat,
       heatChangePercent: changePercent,
-      dailyTracking: generateDailyTracking(topic.heat),
+      dailyTracking: generateDailyTracking(topic.heat, topic.negativeRatio * 100),
       lastActionSyncedAt: new Date().toLocaleString('zh-CN'),
     };
     set((state) => {
