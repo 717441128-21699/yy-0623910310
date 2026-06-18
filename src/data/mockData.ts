@@ -1,4 +1,4 @@
-import type { Topic, GameOption, CommentTrend, ReviewEntry } from '@/types';
+import type { Topic, GameOption, CommentTrend, ReviewEntry, DailyTrackingData, HandoverRecord } from '@/types';
 
 export const gameOptions: GameOption[] = [
   {
@@ -98,6 +98,63 @@ const generate7dTrendData = (): CommentTrend[] => {
   return markAbnormalPoints(data);
 };
 
+const generateDailyTracking = (baseHeat: number): DailyTrackingData[] => {
+  const now = new Date();
+  const data: DailyTrackingData[] = [];
+  let currentHeat = baseHeat;
+  for (let day = 1; day <= 3; day++) {
+    const date = new Date(now.getTime() + day * 24 * 60 * 60 * 1000);
+    const change = (Math.random() - 0.6) * 20;
+    currentHeat = Math.max(10, Math.min(100, currentHeat + change));
+    const trend = change < -8 ? 'cooling' : change > 8 ? 'rising' : 'stable';
+    const conclusions: Record<string, string[]> = {
+      cooling: [
+        '话题热度持续下降，处置措施有效',
+        '玩家讨论热情降低，已无明显负面情绪',
+        '官方回应后舆情趋于平稳',
+      ],
+      rising: [
+        '话题热度反弹，需持续关注',
+        '出现新的负面讨论点，建议跟进',
+        '跨平台传播加速，热度上升',
+      ],
+      stable: [
+        '热度保持平稳，无明显波动',
+        '讨论趋于理性，暂无爆发迹象',
+        '舆情进入长尾阶段，稳定观察',
+      ],
+    };
+    data.push({
+      day,
+      date: `${date.getMonth() + 1}/${date.getDate()}`,
+      heat: Math.round(currentHeat),
+      negativeRatio: Math.max(10, Math.min(90, Math.round(50 + (Math.random() - 0.5) * 30))),
+      commentCount: Math.floor(Math.random() * 500) + 100,
+      trend,
+      conclusion: conclusions[trend][Math.floor(Math.random() * 3)],
+      recordedAt: date.toLocaleString('zh-CN'),
+      recordedBy: ['张运营', '李运营', '王运营'][Math.floor(Math.random() * 3)],
+    });
+  }
+  return data;
+};
+
+const generateHandoverHistory = (topicId: string): HandoverRecord[] => {
+  if (Math.random() > 0.4) return [];
+  const now = new Date();
+  return [
+    {
+      id: `handover-${topicId}-1`,
+      topicId,
+      content: '该话题目前热度较高，玩家对抽卡概率不满情绪明显，已同步策划核查，下一班请重点关注策划的反馈结果，并准备好官方回应模板。',
+      focusPoints: ['等待策划核查结果', '准备公告模板', '监控贴吧/微博讨论'],
+      operator: '张运营',
+      nextOperator: '李运营',
+      createdAt: new Date(now.getTime() - 8 * 60 * 60 * 1000).toLocaleString('zh-CN'),
+    },
+  ];
+};
+
 export const mockTopics: Topic[] = [
   {
     id: 'topic-001',
@@ -147,6 +204,7 @@ export const mockTopics: Topic[] = [
         status: 'processing',
       },
     ],
+    handoverHistory: generateHandoverHistory('topic-001'),
   },
   {
     id: 'topic-002',
@@ -185,6 +243,7 @@ export const mockTopics: Topic[] = [
       { keyword: '官方回应', count: 278 },
     ],
     actionHistory: [],
+    handoverHistory: generateHandoverHistory('topic-002'),
   },
   {
     id: 'topic-003',
@@ -233,6 +292,7 @@ export const mockTopics: Topic[] = [
         status: 'processing',
       },
     ],
+    handoverHistory: generateHandoverHistory('topic-003'),
   },
   {
     id: 'topic-004',
@@ -281,6 +341,7 @@ export const mockTopics: Topic[] = [
         status: 'resolved',
       },
     ],
+    handoverHistory: generateHandoverHistory('topic-004'),
   },
   {
     id: 'topic-005',
@@ -317,6 +378,7 @@ export const mockTopics: Topic[] = [
       { keyword: '周边制作', count: 234 },
     ],
     actionHistory: [],
+    handoverHistory: generateHandoverHistory('topic-005'),
   },
   {
     id: 'topic-006',
@@ -364,6 +426,7 @@ export const mockTopics: Topic[] = [
         status: 'processing',
       },
     ],
+    handoverHistory: generateHandoverHistory('topic-006'),
   },
   {
     id: 'topic-007',
@@ -400,6 +463,7 @@ export const mockTopics: Topic[] = [
       { keyword: '家园系统', count: 156 },
     ],
     actionHistory: [],
+    handoverHistory: generateHandoverHistory('topic-007'),
   },
   {
     id: 'topic-008',
@@ -437,6 +501,7 @@ export const mockTopics: Topic[] = [
       { keyword: '专属外观', count: 234 },
     ],
     actionHistory: [],
+    handoverHistory: generateHandoverHistory('topic-008'),
   },
 ];
 
@@ -465,6 +530,8 @@ export const generateReviewEntries = (topics: Topic[]): ReviewEntry[] => {
       originalHeat: t.heat,
       currentHeat,
       heatChangePercent: changePercent,
+      dailyTracking: generateDailyTracking(t.heat),
+      lastActionSyncedAt: new Date().toLocaleString('zh-CN'),
     };
   });
 };

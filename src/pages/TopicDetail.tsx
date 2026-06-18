@@ -22,6 +22,7 @@ import { SentimentRing } from '@/components/SentimentRing';
 import { HeatBar } from '@/components/HeatBar';
 import { TagCloud } from '@/components/TagCloud';
 import { ActionPanel } from '@/components/ActionPanel';
+import { HandoverPanel } from '@/components/HandoverPanel';
 import {
   getRiskLevelText,
   getRiskLevelColor,
@@ -432,6 +433,11 @@ export const TopicDetail = () => {
               actionHistory={topic.actionHistory}
               onSubmitAction={handleSubmitAction}
             />
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/50 backdrop-blur-sm p-5">
+            <h3 className="text-sm font-semibold text-slate-200 mb-4">协作交接</h3>
+            <HandoverPanel topicId={topic.id} />
           </div>
         </div>
       </div>

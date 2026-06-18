@@ -7,6 +7,10 @@ import type {
   ReviewEntry,
   CoolingTrend,
   PriorityReason,
+  HandoverRecord,
+  TodoQueueItem,
+  TodoSource,
+  DailyTrackingData,
 } from '@/types';
 import { mockTopics, mockReviewEntries, actionOptions } from '@/data/mockData';
 
@@ -114,7 +118,40 @@ const enrichTopic = (t: Topic): Topic => {
   };
 };
 
-const initialTopics = loadFromStorage<Topic[]>(STORAGE_KEY_TOPICS, mockTopics.map(enrichTopic));
+const generateDailyTracking = (baseHeat: number): DailyTrackingData[] => {
+  const now = new Date();
+  const data: DailyTrackingData[] = [];
+  let currentHeat = baseHeat;
+  for (let day = 1; day <= 3; day++) {
+    const date = new Date(now.getTime() + day * 24 * 60 * 60 * 1000);
+    const change = (Math.random() - 0.6) * 20;
+    currentHeat = Math.max(10, Math.min(100, currentHeat + change));
+    const trend = change < -8 ? 'cooling' : change > 8 ? 'rising' : 'stable';
+    data.push({
+      day,
+      date: `${date.getMonth() + 1}/${date.getDate()}`,
+      heat: Math.round(currentHeat),
+      negativeRatio: Math.max(10, Math.min(90, Math.round(50 + (Math.random() - 0.5) * 30))),
+      commentCount: Math.floor(Math.random() * 500) + 100,
+      trend,
+      recordedAt: date.toLocaleString('zh-CN'),
+      recordedBy: ['张运营', '李运营', '王运营'][Math.floor(Math.random() * 3)],
+    });
+  }
+  return data;
+};
+
+const ensureHandoverHistory = (t: Topic): Topic => {
+  if (!t.handoverHistory) {
+    return { ...t, handoverHistory: [] };
+  }
+  return t;
+};
+
+const initialTopics = loadFromStorage<Topic[]>(
+  STORAGE_KEY_TOPICS,
+  mockTopics.map(ensureHandoverHistory).map(enrichTopic)
+);
 const initialReviews = loadFromStorage<ReviewEntry[]>(STORAGE_KEY_REVIEWS, mockReviewEntries);
 const initialFilters: FilterOptions = loadFromStorage<FilterOptions>(STORAGE_KEY_FILTERS, {
   game: '全部游戏',
@@ -158,6 +195,14 @@ interface TopicState {
   getReviewedEntries: () => ReviewEntry[];
   syncReviewsFromTopics: () => void;
   getActionLabel: (actionValue: string) => string;
+  addHandoverRecord: (
+    topicId: string,
+    record: Omit<HandoverRecord, 'id' | 'topicId' | 'createdAt'>
+  ) => void;
+  getLatestHandover: (topicId: string) => HandoverRecord | null;
+  getTodoQueue: () => TodoQueueItem[];
+  getReviewByTopicId: (topicId: string) => ReviewEntry | undefined;
+  syncReviewFromTopic: (topicId: string) => void;
 }
 
 export const useTopicStore = create<TopicState>((set, get) => ({
@@ -168,7 +213,7 @@ export const useTopicStore = create<TopicState>((set, get) => ({
 
   setTopics: (topics) =>
     set((state) => {
-      const enriched = topics.map(enrichTopic);
+      const enriched = topics.map(ensureHandoverHistory).map(enrichTopic);
       saveToStorage(STORAGE_KEY_TOPICS, enriched);
       return { ...state, topics: enriched };
     }),
@@ -185,10 +230,11 @@ export const useTopicStore = create<TopicState>((set, get) => ({
   addActionRecord: (topicId, record) =>
     set((state) => {
       const actionLabel = actionOptions.find((o) => o.value === record.action)?.label || record.action;
+      const now = new Date().toLocaleString('zh-CN');
       const newTopics = state.topics.map((topic) =>
         topic.id === topicId
           ? enrichTopic({
-              ...topic,
+              ...ensureHandoverHistory(topic),
               status: record.status,
               actionHistory: [
                 ...topic.actionHistory,
@@ -197,14 +243,29 @@ export const useTopicStore = create<TopicState>((set, get) => ({
                   actionLabel,
                   id: `action-${Date.now()}`,
                   topicId,
-                  createdAt: new Date().toLocaleString('zh-CN'),
+                  createdAt: now,
                 },
               ],
             })
           : topic
       );
       saveToStorage(STORAGE_KEY_TOPICS, newTopics);
-      return { ...state, topics: newTopics };
+
+      const newReviews = state.reviewEntries.map((r) =>
+        r.topicId === topicId
+          ? {
+              ...r,
+              topicSnapshot: JSON.parse(
+                JSON.stringify(newTopics.find((t) => t.id === topicId))
+              ),
+              currentHeat: newTopics.find((t) => t.id === topicId)?.heat || r.currentHeat,
+              lastActionSyncedAt: now,
+            }
+          : r
+      );
+      saveToStorage(STORAGE_KEY_REVIEWS, newReviews);
+
+      return { ...state, topics: newTopics, reviewEntries: newReviews };
     }),
 
   updateTopicStatus: (topicId, status) =>
@@ -213,7 +274,21 @@ export const useTopicStore = create<TopicState>((set, get) => ({
         topic.id === topicId ? enrichTopic({ ...topic, status }) : topic
       );
       saveToStorage(STORAGE_KEY_TOPICS, newTopics);
-      return { ...state, topics: newTopics };
+
+      const newReviews = state.reviewEntries.map((r) =>
+        r.topicId === topicId
+          ? {
+              ...r,
+              topicSnapshot: JSON.parse(
+                JSON.stringify(newTopics.find((t) => t.id === topicId))
+              ),
+              lastActionSyncedAt: new Date().toLocaleString('zh-CN'),
+            }
+          : r
+      );
+      saveToStorage(STORAGE_KEY_REVIEWS, newReviews);
+
+      return { ...state, topics: newTopics, reviewEntries: newReviews };
     }),
 
   getFilteredTopics: () => {
@@ -266,7 +341,10 @@ export const useTopicStore = create<TopicState>((set, get) => ({
     const topic = topics.find((t) => t.id === topicId);
     if (!topic) return null;
     const existing = reviewEntries.find((r) => r.topicId === topicId);
-    if (existing) return existing;
+    if (existing) {
+      get().syncReviewFromTopic(topicId);
+      return existing;
+    }
     const trend = topic.trend || [];
     const firstHeat = trend[0]?.count || 0;
     const lastHeat = trend[trend.length - 1]?.count || 0;
@@ -289,6 +367,8 @@ export const useTopicStore = create<TopicState>((set, get) => ({
       originalHeat: topic.heat,
       currentHeat,
       heatChangePercent: changePercent,
+      dailyTracking: generateDailyTracking(topic.heat),
+      lastActionSyncedAt: new Date().toLocaleString('zh-CN'),
     };
     set((state) => {
       const newList = [...state.reviewEntries, newEntry];
@@ -369,6 +449,8 @@ export const useTopicStore = create<TopicState>((set, get) => ({
         originalHeat: t.heat,
         currentHeat,
         heatChangePercent: changePercent,
+        dailyTracking: generateDailyTracking(t.heat),
+        lastActionSyncedAt: new Date().toLocaleString('zh-CN'),
       } as ReviewEntry;
     });
     set((state) => {
@@ -378,7 +460,141 @@ export const useTopicStore = create<TopicState>((set, get) => ({
     });
   },
 
-  getActionLabel: (actionValue: string) => {
+  syncReviewFromTopic: (topicId) => {
+    const { topics, reviewEntries } = get();
+    const topic = topics.find((t) => t.id === topicId);
+    if (!topic) return;
+    const now = new Date().toLocaleString('zh-CN');
+    const newReviews = reviewEntries.map((r) =>
+      r.topicId === topicId
+        ? {
+            ...r,
+            topicSnapshot: JSON.parse(JSON.stringify(topic)),
+            currentHeat: topic.heat,
+            lastActionSyncedAt: now,
+          }
+        : r
+    );
+    saveToStorage(STORAGE_KEY_REVIEWS, newReviews);
+    set({ reviewEntries: newReviews });
+  },
+
+  getActionLabel: (actionValue) => {
     return actionOptions.find((o) => o.value === actionValue)?.label || actionValue;
+  },
+
+  addHandoverRecord: (topicId, record) =>
+    set((state) => {
+      const now = new Date().toLocaleString('zh-CN');
+      const newTopics = state.topics.map((topic) =>
+        topic.id === topicId
+          ? enrichTopic({
+              ...ensureHandoverHistory(topic),
+              handoverHistory: [
+                ...(topic.handoverHistory || []),
+                {
+                  ...record,
+                  id: `handover-${Date.now()}`,
+                  topicId,
+                  createdAt: now,
+                },
+              ],
+            })
+          : topic
+      );
+      saveToStorage(STORAGE_KEY_TOPICS, newTopics);
+
+      const newReviews = state.reviewEntries.map((r) =>
+        r.topicId === topicId
+          ? {
+              ...r,
+              topicSnapshot: JSON.parse(
+                JSON.stringify(newTopics.find((t) => t.id === topicId))
+              ),
+              lastActionSyncedAt: now,
+            }
+          : r
+      );
+      saveToStorage(STORAGE_KEY_REVIEWS, newReviews);
+
+      return { ...state, topics: newTopics, reviewEntries: newReviews };
+    }),
+
+  getLatestHandover: (topicId) => {
+    const { topics } = get();
+    const topic = topics.find((t) => t.id === topicId);
+    if (!topic || !topic.handoverHistory || topic.handoverHistory.length === 0) return null;
+    return topic.handoverHistory[topic.handoverHistory.length - 1];
+  },
+
+  getReviewByTopicId: (topicId) => {
+    const { reviewEntries } = get();
+    return reviewEntries.find((r) => r.topicId === topicId);
+  },
+
+  getTodoQueue: () => {
+    const { topics, reviewEntries } = get();
+    const items: TodoQueueItem[] = [];
+    const added = new Set<string>();
+
+    const sourceConfig: Record<TodoSource, { label: string; priority: number }> = {
+      high_priority: { label: '高优先级话题', priority: 100 },
+      unhandled: { label: '尚未处置', priority: 80 },
+      review_rising: { label: '复盘后热度上升', priority: 90 },
+    };
+
+    topics
+      .filter((t) => (t.priorityScore || 0) >= 70)
+      .forEach((topic) => {
+        if (!added.has(topic.id)) {
+          added.add(topic.id);
+          items.push({
+            id: `todo-${topic.id}-hp`,
+            topicId: topic.id,
+            topic,
+            source: 'high_priority',
+            sourceLabel: sourceConfig.high_priority.label,
+            priority: sourceConfig.high_priority.priority + (topic.priorityScore || 0),
+            addedAt: new Date().toLocaleString('zh-CN'),
+          });
+        }
+      });
+
+    topics
+      .filter((t) => t.status === 'pending' && (t.riskLevel === 'high' || t.heat > 60))
+      .forEach((topic) => {
+        if (!added.has(topic.id)) {
+          added.add(topic.id);
+          items.push({
+            id: `todo-${topic.id}-uh`,
+            topicId: topic.id,
+            topic,
+            source: 'unhandled',
+            sourceLabel: sourceConfig.unhandled.label,
+            priority: sourceConfig.unhandled.priority + (topic.priorityScore || 0),
+            addedAt: new Date().toLocaleString('zh-CN'),
+          });
+        }
+      });
+
+    reviewEntries
+      .filter((r) => r.isReviewed && r.coolingTrend === 'rising')
+      .forEach((review) => {
+        const topic = topics.find((t) => t.id === review.topicId);
+        if (topic && !added.has(topic.id)) {
+          added.add(topic.id);
+          items.push({
+            id: `todo-${topic.id}-rr`,
+            topicId: topic.id,
+            topic,
+            source: 'review_rising',
+            sourceLabel: sourceConfig.review_rising.label,
+            priority: sourceConfig.review_rising.priority + (topic.priorityScore || 0),
+            addedAt: review.reviewedAt,
+          });
+        }
+      });
+
+    return items.sort((a, b) => b.priority - a.priority);
   },
 }));

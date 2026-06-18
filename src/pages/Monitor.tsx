@@ -12,6 +12,7 @@ import {
 import { FilterBar } from '@/components/FilterBar';
 import { StatCard } from '@/components/StatCard';
 import { TopicCard } from '@/components/TopicCard';
+import { TodoQueue } from '@/components/TodoQueue';
 import { useTopicStore } from '@/store/useTopicStore';
 import { cn } from '@/utils/format';
 
@@ -198,6 +199,8 @@ export const Monitor = () => {
           color="emerald"
         />
       </div>
+
+      <TodoQueue />
 
       <FilterBar />
 

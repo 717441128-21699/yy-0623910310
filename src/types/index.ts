@@ -47,6 +47,40 @@ export interface ActionRecord {
   status: TopicStatus;
 }
 
+export interface HandoverRecord {
+  id: string;
+  topicId: string;
+  content: string;
+  focusPoints: string[];
+  operator: string;
+  nextOperator?: string;
+  createdAt: string;
+}
+
+export interface DailyTrackingData {
+  day: number;
+  date: string;
+  heat: number;
+  negativeRatio: number;
+  commentCount: number;
+  trend: 'cooling' | 'rising' | 'stable';
+  conclusion?: string;
+  recordedAt: string;
+  recordedBy: string;
+}
+
+export type TodoSource = 'high_priority' | 'unhandled' | 'review_rising';
+
+export interface TodoQueueItem {
+  id: string;
+  topicId: string;
+  topic: Topic;
+  source: TodoSource;
+  sourceLabel: string;
+  priority: number;
+  addedAt: string;
+}
+
 export interface Topic {
   id: string;
   title: string;
@@ -68,6 +102,7 @@ export interface Topic {
   trend7d: CommentTrend[];
   topDemands: { keyword: string; count: number }[];
   actionHistory: ActionRecord[];
+  handoverHistory: HandoverRecord[];
   priorityScore?: number;
   priorityReasons?: PriorityReason[];
 }
@@ -103,4 +138,6 @@ export interface ReviewEntry {
   originalHeat: number;
   currentHeat: number;
   heatChangePercent: number;
+  dailyTracking: DailyTrackingData[];
+  lastActionSyncedAt?: string;
 }

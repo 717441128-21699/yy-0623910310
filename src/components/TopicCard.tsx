@@ -1,8 +1,9 @@
-import { Flame, MessageSquare, Clock, TrendingUp, AlertTriangle, Gauge, Zap, User } from 'lucide-react';
+import { Flame, MessageSquare, Clock, TrendingUp, AlertTriangle, Gauge, Zap, User, RefreshCw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { Topic } from '@/types';
 import { HeatBar } from './HeatBar';
 import { SentimentRing } from './SentimentRing';
+import { useTopicStore } from '@/store/useTopicStore';
 import {
   getRiskLevelText,
   getRiskLevelColor,
@@ -55,6 +56,8 @@ const getReasonColor = (type: string) => {
 
 export const TopicCard = ({ topic, className, style, showPriority = false }: TopicCardProps) => {
   const navigate = useNavigate();
+  const { getLatestHandover } = useTopicStore();
+  const latestHandover = getLatestHandover(topic.id);
 
   const handleClick = () => {
     navigate(`/topic/${topic.id}`);
@@ -213,6 +216,16 @@ export const TopicCard = ({ topic, className, style, showPriority = false }: Top
             showLabels={false}
           />
         </div>
+
+        {latestHandover && (
+          <div className="mb-3 p-2 rounded-lg bg-amber-500/5 border border-amber-500/15">
+            <p className="text-[10px] text-amber-400/90 line-clamp-1 flex items-start gap-1.5">
+              <RefreshCw className="w-3 h-3 flex-shrink-0 mt-0.5" />
+              <span className="text-slate-500 flex-shrink-0">{latestHandover.operator}：</span>
+              <span className="truncate">{latestHandover.content}</span>
+            </p>
+          </div>
+        )}
 
         <div className="flex items-center justify-between pt-3 border-t border-slate-700/50">
           <div className="flex items-center gap-4 text-xs text-slate-500">
