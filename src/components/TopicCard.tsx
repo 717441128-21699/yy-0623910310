@@ -1,4 +1,4 @@
-import { Flame, MessageSquare, Clock, TrendingUp, AlertTriangle } from 'lucide-react';
+import { Flame, MessageSquare, Clock, TrendingUp, AlertTriangle, Gauge, Zap, User } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { Topic } from '@/types';
 import { HeatBar } from './HeatBar';
@@ -20,9 +20,40 @@ interface TopicCardProps {
   topic: Topic;
   className?: string;
   style?: React.CSSProperties;
+  showPriority?: boolean;
 }
 
-export const TopicCard = ({ topic, className, style }: TopicCardProps) => {
+const getReasonIcon = (type: string) => {
+  switch (type) {
+    case 'heat':
+      return Flame;
+    case 'negative':
+      return AlertTriangle;
+    case 'spread':
+      return Zap;
+    case 'status':
+      return Clock;
+    default:
+      return Gauge;
+  }
+};
+
+const getReasonColor = (type: string) => {
+  switch (type) {
+    case 'heat':
+      return 'text-orange-400 bg-orange-500/10 border-orange-500/20';
+    case 'negative':
+      return 'text-red-400 bg-red-500/10 border-red-500/20';
+    case 'spread':
+      return 'text-blue-400 bg-blue-500/10 border-blue-500/20';
+    case 'status':
+      return 'text-purple-400 bg-purple-500/10 border-purple-500/20';
+    default:
+      return 'text-slate-400 bg-slate-500/10 border-slate-500/20';
+  }
+};
+
+export const TopicCard = ({ topic, className, style, showPriority = false }: TopicCardProps) => {
   const navigate = useNavigate();
 
   const handleClick = () => {
@@ -39,6 +70,8 @@ export const TopicCard = ({ topic, className, style }: TopicCardProps) => {
   const positiveCount = Math.round(topic.commentCount * (1 - topic.negativeRatio / 100) * 0.4);
   const neutralCount = Math.round(topic.commentCount * (1 - topic.negativeRatio / 100) * 0.6);
   const negativeCount = Math.round(topic.commentCount * (topic.negativeRatio / 100));
+
+  const lastAction = topic.actionHistory[topic.actionHistory.length - 1];
 
   return (
     <div
@@ -64,7 +97,50 @@ export const TopicCard = ({ topic, className, style }: TopicCardProps) => {
         <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-amber-600 via-amber-400 to-amber-600" />
       )}
 
+      {lastAction && (
+        <div className="absolute top-3 right-3 z-10">
+          <div className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 backdrop-blur-sm">
+            <User className="w-3 h-3" />
+            <span>{lastAction.operator}</span>
+            <span>·</span>
+            <span>{lastAction.actionLabel || lastAction.action}</span>
+          </div>
+        </div>
+      )}
+
       <div className="p-5">
+        {showPriority && topic.priorityReasons && topic.priorityReasons.length > 0 && (
+          <div className="mb-3">
+            <div className="flex items-center gap-2 mb-2">
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gradient-to-r from-red-500/20 to-orange-500/20 border border-red-500/30">
+                <Gauge className="w-3.5 h-3.5 text-red-400" />
+                <span className="text-xs font-bold text-red-300 font-mono">
+                  优先级 {Math.round(topic.priorityScore || 0)}
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {topic.priorityReasons.slice(0, 4).map((reason, idx) => {
+                const Icon = getReasonIcon(reason.type);
+                return (
+                  <div
+                    key={idx}
+                    className={cn(
+                      'inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px]',
+                      getReasonColor(reason.type)
+                    )}
+                    title={`${reason.label}: ${reason.value} (+${reason.score}分)`}
+                  >
+                    <Icon className="w-3 h-3" />
+                    <span className="font-medium">{reason.label}</span>
+                    <span className="opacity-70">+{reason.score}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="flex items-start justify-between gap-3 mb-3">
           <h3 className="text-base font-medium text-slate-100 line-clamp-2 group-hover:text-white transition-colors">
             {topic.title}

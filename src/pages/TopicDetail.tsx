@@ -1,4 +1,5 @@
 import { useParams, useNavigate } from 'react-router-dom';
+import { useState, useMemo } from 'react';
 import {
   ArrowLeft,
   AlertTriangle,
@@ -12,6 +13,8 @@ import {
   Globe,
   TrendingUp,
   Sparkles,
+  BarChart3,
+  CalendarRange,
 } from 'lucide-react';
 import { useTopicStore } from '@/store/useTopicStore';
 import { TrendChart } from '@/components/TrendChart';
@@ -33,10 +36,13 @@ import {
 } from '@/utils/format';
 import type { TopicStatus } from '@/types';
 
+type TrendRange = '24h' | '7d';
+
 export const TopicDetail = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { getTopicById, addActionRecord } = useTopicStore();
+  const { getTopicById, addActionRecord, createReviewEntry } = useTopicStore();
+  const [trendRange, setTrendRange] = useState<TrendRange>('24h');
 
   const topic = getTopicById(id || '');
 
@@ -62,6 +68,18 @@ export const TopicDetail = () => {
   );
   const negativeCount = Math.round(topic.commentCount * (topic.negativeRatio / 100));
 
+  const trendData = useMemo(() => {
+    const data = trendRange === '24h' ? topic.trend : topic.trend7d || topic.trend;
+    return data.map((d) => ({
+      ...d,
+      timeLabel: d.timeLabel || d.time,
+    }));
+  }, [topic, trendRange]);
+
+  const abnormalCount = useMemo(() => {
+    return trendData.filter((d) => d.isAbnormal || d.isTurningPoint).length;
+  }, [trendData]);
+
   const handleSubmitAction = (
     action: string,
     note: string,
@@ -73,6 +91,7 @@ export const TopicDetail = () => {
       operator: '张运营',
       status,
     });
+    createReviewEntry(topic.id);
   };
 
   return (
@@ -263,20 +282,49 @@ export const TopicDetail = () => {
 
           <div className="rounded-xl border border-slate-800 bg-slate-900/50 backdrop-blur-sm p-5">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-sm font-semibold text-slate-200">评论走向</h3>
               <div className="flex items-center gap-2">
-                <button className="px-2.5 py-1 text-xs rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/20">
+                <h3 className="text-sm font-semibold text-slate-200">评论走向</h3>
+                {abnormalCount > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-orange-500/15 text-orange-400 border border-orange-500/25">
+                    <AlertTriangle className="w-3 h-3" />
+                    {abnormalCount} 个异常时段
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 bg-slate-800/40 rounded-lg p-0.5 border border-slate-700/50">
+                <button
+                  onClick={() => setTrendRange('24h')}
+                  className={cn(
+                    'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all',
+                    trendRange === '24h'
+                      ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
+                  )}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
                   24小时
                 </button>
-                <button className="px-2.5 py-1 text-xs rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition-colors">
+                <button
+                  onClick={() => setTrendRange('7d')}
+                  className={cn(
+                    'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all',
+                    trendRange === '7d'
+                      ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
+                  )}
+                >
+                  <CalendarRange className="w-3.5 h-3.5" />
                   7天
-                </button>
-                <button className="px-2.5 py-1 text-xs rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition-colors">
-                  30天
                 </button>
               </div>
             </div>
-            <TrendChart data={topic.trend} variant="sentiment" height={280} />
+            <TrendChart
+              data={trendData}
+              variant="sentiment"
+              height={280}
+              showAbnormalMarkers={true}
+              showAbnormalList={true}
+            />
           </div>
 
           <div className="rounded-xl border border-slate-800 bg-slate-900/50 backdrop-blur-sm p-5">

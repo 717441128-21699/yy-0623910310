@@ -1,4 +1,4 @@
-import { Search, Filter, ChevronDown, X } from 'lucide-react';
+import { Search, Filter, ChevronDown, X, Layers, Gauge } from 'lucide-react';
 import { useState } from 'react';
 import { useTopicStore } from '@/store/useTopicStore';
 import { gameOptions } from '@/data/mockData';
@@ -100,6 +100,11 @@ export const FilterBar = () => {
       {label}
     </button>
   );
+
+  const viewModes = [
+    { value: 'group', label: '风险分组', icon: Layers },
+    { value: 'priority', label: '值班优先级', icon: Gauge },
+  ] as const;
 
   return (
     <div className="flex flex-wrap items-center gap-3 p-4 rounded-xl bg-slate-800/30 border border-slate-700/50 backdrop-blur-sm">
@@ -255,6 +260,28 @@ export const FilterBar = () => {
             </button>
           )}
         </div>
+      </div>
+
+      <div className="flex items-center p-1 rounded-lg bg-slate-800/60 border border-slate-700/50">
+        {viewModes.map((mode) => {
+          const Icon = mode.icon;
+          const isActive = filters.viewMode === mode.value;
+          return (
+            <button
+              key={mode.value}
+              onClick={() => setFilters({ viewMode: mode.value })}
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all',
+                isActive
+                  ? 'bg-blue-500/20 text-blue-400 shadow-inner'
+                  : 'text-slate-400 hover:text-slate-200'
+              )}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {mode.label}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

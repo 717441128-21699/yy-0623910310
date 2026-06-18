@@ -4,6 +4,15 @@ export type TopicStatus = 'pending' | 'processing' | 'resolved' | 'closed';
 
 export type SentimentType = 'positive' | 'neutral' | 'negative';
 
+export type CoolingTrend = 'cooling' | 'rising' | 'stable';
+
+export interface PriorityReason {
+  type: 'heat' | 'negative' | 'spread' | 'status';
+  label: string;
+  value: string;
+  score: number;
+}
+
 export interface Post {
   id: string;
   title: string;
@@ -18,16 +27,20 @@ export interface Post {
 
 export interface CommentTrend {
   time: string;
+  timeLabel?: string;
   count: number;
   positive: number;
   neutral: number;
   negative: number;
+  isAbnormal?: boolean;
+  isTurningPoint?: boolean;
 }
 
 export interface ActionRecord {
   id: string;
   topicId: string;
   action: string;
+  actionLabel?: string;
   note: string;
   operator: string;
   createdAt: string;
@@ -52,8 +65,11 @@ export interface Topic {
   lastActiveAt: string;
   representativePost: Post;
   trend: CommentTrend[];
+  trend7d: CommentTrend[];
   topDemands: { keyword: string; count: number }[];
   actionHistory: ActionRecord[];
+  priorityScore?: number;
+  priorityReasons?: PriorityReason[];
 }
 
 export interface FilterOptions {
@@ -63,6 +79,7 @@ export interface FilterOptions {
   keyword: string;
   riskLevel: RiskLevel | 'all';
   status: TopicStatus | 'all';
+  viewMode: 'group' | 'priority';
 }
 
 export interface GameOption {
@@ -70,4 +87,20 @@ export interface GameOption {
   name: string;
   servers: string[];
   versions: string[];
+}
+
+export interface ReviewEntry {
+  id: string;
+  topicId: string;
+  topicSnapshot: Topic;
+  coolingTrend: CoolingTrend;
+  secondaryFermentation: boolean;
+  conclusion: string;
+  reviewedBy: string;
+  reviewedAt: string;
+  createdAt: string;
+  isReviewed: boolean;
+  originalHeat: number;
+  currentHeat: number;
+  heatChangePercent: number;
 }

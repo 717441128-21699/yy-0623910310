@@ -1,4 +1,4 @@
-import type { Topic, GameOption } from '@/types';
+import type { Topic, GameOption, CommentTrend, ReviewEntry } from '@/types';
 
 export const gameOptions: GameOption[] = [
   {
@@ -21,24 +21,81 @@ export const gameOptions: GameOption[] = [
   },
 ];
 
-const generateTrendData = (hours: number = 24) => {
-  const data = [];
+export const actionOptions = [
+  { value: 'transfer_cs', label: '转给客服', icon: 'Headphones' },
+  { value: 'sync_planner', label: '同步策划', icon: 'Users' },
+  { value: 'publish_notice', label: '发布公告', icon: 'Megaphone' },
+  { value: 'keep_watching', label: '继续观察', icon: 'Eye' },
+];
+
+const markAbnormalPoints = (data: CommentTrend[]): CommentTrend[] => {
+  if (data.length < 3) return data;
+  return data.map((d, i) => {
+    const result = { ...d };
+    if (i >= 2) {
+      const prev1 = data[i - 1].count;
+      const prev2 = data[i - 2].count;
+      const avg = (prev1 + prev2) / 2;
+      if (d.count > avg * 2 && d.count > 30) {
+        result.isAbnormal = true;
+      }
+    }
+    if (i >= 1) {
+      const prevNeg = data[i - 1].negative;
+      if (prevNeg > 0 && d.negative > prevNeg * 1.8) {
+        result.isTurningPoint = true;
+      }
+    }
+    return result;
+  });
+};
+
+const generateTrendData = (hours: number = 24): CommentTrend[] => {
+  const data: CommentTrend[] = [];
   const now = new Date();
   for (let i = hours - 1; i >= 0; i--) {
     const time = new Date(now.getTime() - i * 60 * 60 * 1000);
     const baseCount = Math.floor(Math.random() * 50) + 20;
-    const negativeCount = Math.floor(baseCount * (Math.random() * 0.6 + 0.2));
+    let negativeRatio = Math.random() * 0.5 + 0.2;
+    if (hours - i < 4) negativeRatio = Math.min(0.85, negativeRatio + 0.15);
+    const negativeCount = Math.floor(baseCount * negativeRatio);
     const positiveCount = Math.floor(baseCount * (Math.random() * 0.3 + 0.1));
-    const neutralCount = baseCount - negativeCount - positiveCount;
+    const neutralCount = Math.max(0, baseCount - negativeCount - positiveCount);
     data.push({
       time: `${time.getHours().toString().padStart(2, '0')}:00`,
+      timeLabel: `${time.getHours().toString().padStart(2, '0')}:00`,
       count: baseCount,
       positive: Math.max(0, positiveCount),
       neutral: Math.max(0, neutralCount),
       negative: Math.max(0, negativeCount),
     });
   }
-  return data;
+  return markAbnormalPoints(data);
+};
+
+const generate7dTrendData = (): CommentTrend[] => {
+  const data: CommentTrend[] = [];
+  const now = new Date();
+  for (let i = 6; i >= 0; i--) {
+    for (let h = 0; h < 24; h += 6) {
+      const time = new Date(now.getTime() - i * 24 * 60 * 60 * 1000 - (24 - h) * 60 * 60 * 1000);
+      const isWeekend = time.getDay() === 0 || time.getDay() === 6;
+      const baseCount = Math.floor(Math.random() * 80) + 30 + (isWeekend ? 30 : 0);
+      const negativeRatio = Math.random() * 0.5 + 0.15;
+      const negativeCount = Math.floor(baseCount * negativeRatio);
+      const positiveCount = Math.floor(baseCount * (Math.random() * 0.35 + 0.15));
+      const neutralCount = Math.max(0, baseCount - negativeCount - positiveCount);
+      data.push({
+        time: `${time.getMonth() + 1}/${time.getDate()} ${time.getHours().toString().padStart(2, '0')}:00`,
+        timeLabel: `${time.getMonth() + 1}/${time.getDate()} ${time.getHours().toString().padStart(2, '0')}:00`,
+        count: baseCount,
+        positive: Math.max(0, positiveCount),
+        neutral: Math.max(0, neutralCount),
+        negative: Math.max(0, negativeCount),
+      });
+    }
+  }
+  return markAbnormalPoints(data);
 };
 
 export const mockTopics: Topic[] = [
@@ -70,6 +127,7 @@ export const mockTopics: Topic[] = [
       sentiment: 'negative',
     },
     trend: generateTrendData(24),
+    trend7d: generate7dTrendData(),
     topDemands: [
       { keyword: '概率公示', count: 892 },
       { keyword: '补偿发放', count: 756 },
@@ -81,7 +139,8 @@ export const mockTopics: Topic[] = [
       {
         id: 'action-001',
         topicId: 'topic-001',
-        action: '同步策划',
+        action: 'sync_planner',
+        actionLabel: '同步策划',
         note: '已同步抽卡系统策划，正在核查概率配置',
         operator: '张运营',
         createdAt: '2026-06-19 10:30:00',
@@ -117,6 +176,7 @@ export const mockTopics: Topic[] = [
       sentiment: 'negative',
     },
     trend: generateTrendData(24),
+    trend7d: generate7dTrendData(),
     topDemands: [
       { keyword: '削弱新职业', count: 567 },
       { keyword: '加强老职业', count: 432 },
@@ -154,6 +214,7 @@ export const mockTopics: Topic[] = [
       sentiment: 'negative',
     },
     trend: generateTrendData(24),
+    trend7d: generate7dTrendData(),
     topDemands: [
       { keyword: '封停账号', count: 456 },
       { keyword: '加强反外挂', count: 378 },
@@ -164,7 +225,8 @@ export const mockTopics: Topic[] = [
       {
         id: 'action-002',
         topicId: 'topic-003',
-        action: '转给客服',
+        action: 'transfer_cs',
+        actionLabel: '转给客服',
         note: '已转交安全运营团队核查，预计24小时内反馈',
         operator: '李运营',
         createdAt: '2026-06-19 11:00:00',
@@ -200,6 +262,7 @@ export const mockTopics: Topic[] = [
       sentiment: 'negative',
     },
     trend: generateTrendData(24),
+    trend7d: generate7dTrendData(),
     topDemands: [
       { keyword: '服务器扩容', count: 345 },
       { keyword: '补偿发放', count: 567 },
@@ -210,7 +273,8 @@ export const mockTopics: Topic[] = [
       {
         id: 'action-003',
         topicId: 'topic-004',
-        action: '发布公告',
+        action: 'publish_notice',
+        actionLabel: '发布公告',
         note: '已发布服务器扩容公告，并发放全服补偿',
         operator: '张运营',
         createdAt: '2026-06-19 11:30:00',
@@ -246,6 +310,7 @@ export const mockTopics: Topic[] = [
       sentiment: 'positive',
     },
     trend: generateTrendData(24),
+    trend7d: generate7dTrendData(),
     topDemands: [
       { keyword: '更多剧情', count: 456 },
       { keyword: 'CG收藏', count: 345 },
@@ -281,6 +346,7 @@ export const mockTopics: Topic[] = [
       sentiment: 'negative',
     },
     trend: generateTrendData(24),
+    trend7d: generate7dTrendData(),
     topDemands: [
       { keyword: '快速到账', count: 234 },
       { keyword: '客服回应', count: 189 },
@@ -290,7 +356,8 @@ export const mockTopics: Topic[] = [
       {
         id: 'action-004',
         topicId: 'topic-006',
-        action: '转给客服',
+        action: 'transfer_cs',
+        actionLabel: '转给客服',
         note: '已转交给支付客服团队优先处理',
         operator: '王运营',
         createdAt: '2026-06-19 14:00:00',
@@ -326,6 +393,7 @@ export const mockTopics: Topic[] = [
       sentiment: 'positive',
     },
     trend: generateTrendData(24),
+    trend7d: generate7dTrendData(),
     topDemands: [
       { keyword: '好友互动', count: 234 },
       { keyword: '体力赠送', count: 189 },
@@ -361,6 +429,7 @@ export const mockTopics: Topic[] = [
       sentiment: 'negative',
     },
     trend: generateTrendData(24),
+    trend7d: generate7dTrendData(),
     topDemands: [
       { keyword: '增加奖励', count: 456 },
       { keyword: '稀有道具', count: 345 },
@@ -371,49 +440,42 @@ export const mockTopics: Topic[] = [
   },
 ];
 
-export const reviewTopics = [
-  { ...mockTopics[3], coolingTrend: 'cooling', secondaryFermentation: false },
-  {
-    ...mockTopics[0],
-    coolingTrend: 'rising',
-    secondaryFermentation: true,
-    id: 'topic-001-yesterday',
-    firstPostAt: '2026-06-18 14:00:00',
-    lastActiveAt: '2026-06-19 10:00:00',
-  },
-  {
-    ...mockTopics[4],
-    coolingTrend: 'stable',
-    secondaryFermentation: false,
-    id: 'topic-005-yesterday',
-    firstPostAt: '2026-06-18 08:00:00',
-    lastActiveAt: '2026-06-19 08:00:00',
-  },
-  {
-    ...mockTopics[6],
-    coolingTrend: 'cooling',
-    secondaryFermentation: false,
-    id: 'topic-007-yesterday',
-    firstPostAt: '2026-06-17 10:00:00',
-    lastActiveAt: '2026-06-18 18:00:00',
-    status: 'closed',
-    actionHistory: [
-      {
-        id: 'action-005',
-        topicId: 'topic-007-yesterday',
-        action: '继续观察',
-        note: '热度持续下降，无负面发酵，已关闭话题',
-        operator: '李运营',
-        createdAt: '2026-06-19 09:00:00',
-        status: 'closed',
-      },
-    ],
-  },
-];
+export const generateReviewEntries = (topics: Topic[]): ReviewEntry[] => {
+  const processedTopics = topics.filter((t) => t.actionHistory.length > 0);
+  return processedTopics.map((t, index) => {
+    const trend = t.trend || [];
+    const firstHeat = trend[0]?.count || 0;
+    const lastHeat = trend[trend.length - 1]?.count || 0;
+    const changePercent = firstHeat > 0 ? Math.round(((lastHeat - firstHeat) / firstHeat) * 100) : 0;
+    let coolingTrend: 'cooling' | 'rising' | 'stable' = 'stable';
+    if (changePercent < -20) coolingTrend = 'cooling';
+    else if (changePercent > 20) coolingTrend = 'rising';
+    const currentHeat = Math.max(10, t.heat + (changePercent > 0 ? 5 : -15));
+    return {
+      id: `review-${t.id}-${index}`,
+      topicId: t.id,
+      topicSnapshot: JSON.parse(JSON.stringify(t)),
+      coolingTrend,
+      secondaryFermentation: coolingTrend === 'rising' && t.heat > 70,
+      conclusion: '',
+      reviewedBy: '',
+      reviewedAt: '',
+      createdAt: new Date(Date.now() - index * 3600 * 1000).toLocaleString('zh-CN'),
+      isReviewed: false,
+      originalHeat: t.heat,
+      currentHeat,
+      heatChangePercent: changePercent,
+    };
+  });
+};
 
-export const actionOptions = [
-  { value: 'transfer_cs', label: '转给客服', icon: 'Headphones' },
-  { value: 'sync_planner', label: '同步策划', icon: 'Users' },
-  { value: 'publish_notice', label: '发布公告', icon: 'Megaphone' },
-  { value: 'keep_watching', label: '继续观察', icon: 'Eye' },
-];
+export const mockReviewEntries: ReviewEntry[] = (() => {
+  const entries = generateReviewEntries(mockTopics);
+  if (entries.length > 0) {
+    entries[0].conclusion = '抽卡概率话题仍在发酵，策划尚未发布公告，建议持续跟进并准备官方回应稿件。';
+    entries[0].isReviewed = true;
+    entries[0].reviewedBy = '张运营';
+    entries[0].reviewedAt = '2026-06-19 09:30:00';
+  }
+  return entries;
+})();
